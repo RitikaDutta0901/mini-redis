@@ -9,7 +9,7 @@ A small, dependency-free, in-memory key-value store written in **C++17**, inspir
 - **Persistence** — append-only WAL replayed on startup for crash recovery
 - **Thread safety** — every public method is protected by `std::shared_mutex`
 - **Zero dependencies** — standard library + `pthread` only
-- **16,000+ automated test cases** — model-based randomized tests, LRU, eviction, capacity, and WAL replay tests
+- **21,000+ automated test cases** — model-based randomized tests, LRU, eviction, capacity, WAL replay, and 8-thread concurrency tests
 
 ## Project Structure
 
@@ -24,7 +24,7 @@ mini-redis/
 │   ├── main.cpp             # CLI REPL / entry point
 │   └── KeyValueStore.cpp    # Core store implementation
 └── tests/
-    └── test_mini_redis.cpp  # 16,000+ test cases
+    └── test_mini_redis.cpp  # 21,000+ test cases
 ```
 
 ## Build
@@ -78,7 +78,7 @@ make test
 ```
 
 ```text
-Ran 16019 test cases: 16019 passed, 0 failed
+Ran 21019 test cases: 21019 passed, 0 failed
 ```
 
 The suite covers:
@@ -89,6 +89,8 @@ The suite covers:
 - Capacity edge cases (`capacity == 0` is normalized to `1`)
 - WAL replay after reopening the store, including evicted and deleted keys
 - **16,000 randomized model-based test cases** comparing the store against a reference LRU implementation
+- **8-thread concurrency test** — each thread writes, reads, and deletes its own key range while sharing one store
+- **Thread Sanitizer clean** — the same suite passes under `-fsanitize=thread`
 
 ## How It Works
 

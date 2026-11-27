@@ -3,9 +3,12 @@
 #include <cstdio>
 #include <iostream>
 #include <list>
+#include <mutex>
 #include <random>
 #include <string>
+#include <thread>
 #include <unordered_map>
+#include <vector>
 
 using namespace std;
 
@@ -65,6 +68,7 @@ struct ReferenceStore {
 
 struct TestRunner {
     void check(bool condition, const string &message) {
+        lock_guard<mutex> guard(lock);
         ++total;
         if (condition) {
             return;
@@ -75,11 +79,12 @@ struct TestRunner {
         }
     }
 
-    void finish() const {
+    void finish() {
         cout << "\nRan " << total << " test cases: " << (total - failed)
              << " passed, " << failed << " failed\n";
     }
 
+    mutex lock;
     int total = 0;
     int failed = 0;
 };
@@ -240,6 +245,66 @@ void test_randomized_model(TestRunner &runner) {
     remove(wal.c_str());
 }
 
+void test_concurrent_eight_threads(TestRunner &runner) {
+    const string wal = "test_threads_mini_redis.wal";
+    remove(wal.c_str());
+
+    constexpr int kThreads = 8;
+    constexpr int kKeysPerThread = 250;
+    constexpr size_t kCapacity = kThreads * kKeysPerThread * 2;
+
+    KeyValueStore store(kCapacity, wal);
+    vector<thread> workers;
+    workers.reserve(kThreads);
+
+    for (int thread_id = 0; thread_id < kThreads; ++thread_id) {
+        workers.emplace_back([&store, &runner, thread_id]() {
+            const string prefix = "thread" + to_string(thread_id) + "_";
+            const string value_prefix = "value" + to_string(thread_id) + "_";
+
+            for (int i = 0; i < kKeysPerThread; ++i) {
+                store.set(prefix + to_string(i), value_prefix + to_string(i));
+            }
+
+            for (int i = 0; i < kKeysPerThread; ++i) {
+                string value;
+                bool found = store.get(prefix + to_string(i), value);
+                runner.check(found && value == value_prefix + to_string(i),
+                             "8-thread GET mismatch on thread " +
+                                 to_string(thread_id) + " key " + to_string(i));
+            }
+
+            for (int i = 0; i < kKeysPerThread; i += 2) {
+                runner.check(store.remove(prefix + to_string(i)),
+                             "8-thread DEL failed on thread " +
+                                 to_string(thread_id) + " key " + to_string(i));
+            }
+        });
+    }
+
+    for (auto &worker : workers) {
+        worker.join();
+    }
+
+    for (int thread_id = 0; thread_id < kThreads; ++thread_id) {
+        const string prefix = "thread" + to_string(thread_id) + "_";
+        const string value_prefix = "value" + to_string(thread_id) + "_";
+
+        for (int i = 0; i < kKeysPerThread; ++i) {
+            string value;
+            bool found = store.get(prefix + to_string(i), value);
+            if (i % 2 == 0) {
+                runner.check(!found, "8-thread final state: deleted key still present");
+            } else {
+                runner.check(found && value == value_prefix + to_string(i),
+                             "8-thread final state: surviving key missing or corrupt");
+            }
+        }
+    }
+
+    remove(wal.c_str());
+}
+
 }  // namespace
 
 int main() {
@@ -250,6 +315,7 @@ int main() {
     test_capacity_guard(runner);
     test_persistence_replay(runner);
     test_randomized_model(runner);
+    test_concurrent_eight_threads(runner);
 
     runner.finish();
     return runner.failed == 0 ? 0 : 1;
