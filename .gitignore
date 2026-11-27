@@ -1,4 +1,5 @@
 mini_redis
+test_mini_redis
 *.o
 *.log
 *.aof
